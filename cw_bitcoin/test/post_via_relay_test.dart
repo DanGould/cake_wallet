@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:typed_data";
 
 import "package:cw_bitcoin/payjoin/mailroom_manager.dart";
@@ -54,6 +55,55 @@ void main() {
 
       expect(response, isNotNull, reason: "the first request must still be open");
       expect(requests, 1);
+    });
+  });
+
+  test("times out a stalled relay and retries after backoff", () {
+    fakeAsync((async) {
+      var requests = 0;
+      PayjoinRelayResponse? response;
+      final client = MockClient((request) async {
+        requests++;
+        if (requests == 1) {
+          await Completer<void>().future;
+        }
+        return http.Response.bytes(const [1], 200);
+      });
+
+      postViaRelay(
+        client: client,
+        mailroomManager: MailroomManager(
+          relayUrls: const ["http://relay.example"],
+          directoryUrls: const ["https://directory.example"],
+        ),
+        directory: "https://directory.example/mailbox",
+        buildRequest: (relay) => (
+          request: pj.Request(
+            url: relay,
+            contentType: "application/octet-stream",
+            body: Uint8List(0),
+          ),
+          ohttpCtx: _UnusedClientResponse(),
+        ),
+        deadline: DateTime.now().add(const Duration(minutes: 2)),
+        isCancelled: () => false,
+        cancelledError: const PayjoinSessionError("cancelled"),
+        expiredError: const PayjoinSessionError("expired"),
+        logTag: "test",
+      ).then((value) => response = value);
+
+      async.elapse(const Duration(seconds: 39));
+      expect(requests, 1);
+
+      async.elapse(const Duration(seconds: 1));
+      expect(requests, 1, reason: "the first backoff has not finished");
+
+      async.elapse(const Duration(milliseconds: 1999));
+      expect(requests, 1, reason: "the retry is due at 42 seconds");
+
+      async.elapse(const Duration(milliseconds: 1));
+      expect(requests, 2);
+      expect(response, isNotNull);
     });
   });
 }
