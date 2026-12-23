@@ -11,10 +11,11 @@ import "package:payjoin/payjoin.dart" as pj;
 const _initialBackoff = Duration(seconds: 2);
 const _maxBackoff = Duration(seconds: 30);
 
-/// Per-request cap so a relay that accepts the connection but never
-/// responds (common over Tor) can't stall the retry loop forever — the
-/// timeout surfaces as a SocketException and the next relay is tried.
-const _relayRequestTimeout = Duration(seconds: 10);
+/// BIP 77 directories hold an empty poll for 30 seconds by default. Leave
+/// another 10 seconds for the relay and network so an ordinary empty poll is
+/// not mistaken for a relay failure, while an unresponsive relay still times
+/// out and the next relay is tried.
+const _relayRequestTimeout = Duration(seconds: 40);
 
 /// An OHTTP-encapsulated request plus the context needed to decrypt its
 /// response. Normalizes the FFI's sender (`RequestOhttpContext`) and
